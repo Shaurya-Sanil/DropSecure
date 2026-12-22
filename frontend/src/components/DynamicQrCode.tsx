@@ -25,7 +25,7 @@ const generateToken = (seed: string) => {
 };
 
 /** Deterministic module pattern derived from the token, with the three finder squares. */
-const QrPattern: React.FC<{ value: string }> = ({ value }) => {
+export const QrPattern: React.FC<{ value: string }> = ({ value }) => {
   const N = 25;
   const cells = useMemo(() => {
     let h = 2166136261;
@@ -64,22 +64,27 @@ const QrPattern: React.FC<{ value: string }> = ({ value }) => {
   );
 };
 
-export const DynamicQrCode: React.FC<DynamicQrCodeProps> = ({ parcel, onClose, onSimulateScan }) => {
+/** The 30-second rotating pickup token for a parcel, with seconds left in its window. */
+export function useRotatingToken(trackingCode: string) {
   const [secondsRemaining, setSecondsRemaining] = useState<number>(30);
   const [totpToken, setTotpToken] = useState<string>('');
-  const [copied, setCopied] = useState<boolean>(false);
-
   useEffect(() => {
-    setTotpToken(generateToken(parcel.tracking_code));
+    setTotpToken(generateToken(trackingCode));
     const tick = () => {
       const remaining = Math.max(1, Math.ceil((30000 - (Date.now() % 30000)) / 1000));
       setSecondsRemaining(remaining);
-      if (remaining === 30 || remaining === 1) setTotpToken(generateToken(parcel.tracking_code));
+      if (remaining === 30 || remaining === 1) setTotpToken(generateToken(trackingCode));
     };
     tick();
     const interval = setInterval(tick, 1000);
     return () => clearInterval(interval);
-  }, [parcel.tracking_code]);
+  }, [trackingCode]);
+  return { totpToken, secondsRemaining };
+}
+
+export const DynamicQrCode: React.FC<DynamicQrCodeProps> = ({ parcel, onClose, onSimulateScan }) => {
+  const { totpToken, secondsRemaining } = useRotatingToken(parcel.tracking_code);
+  const [copied, setCopied] = useState<boolean>(false);
 
   const handleCopy = () => {
     navigator.clipboard?.writeText(totpToken);

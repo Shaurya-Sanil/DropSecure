@@ -11,12 +11,16 @@ export default {
           surface: '#111916',
           raised: '#18221E',
           overlay: '#1F2B26',
+          // Committed shell colour: cheque-green header, rail and kiosk banner
+          shell: '#0F261E',
+          'shell-raised': '#16322A',
         },
         border: {
           subtle: '#1A2420',
           DEFAULT: '#26332D',
           muted: '#35453D',
           strong: '#4A5C53',
+          shell: '#1E3D32',
         },
         // Security-paper white text
         fg: {

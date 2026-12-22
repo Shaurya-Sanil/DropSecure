@@ -50,7 +50,7 @@ export const AppShell: React.FC<AppShellProps> = ({
   return (
     <div className="min-h-screen bg-canvas-base text-fg flex flex-col">
       <SampleDataBanner />
-      <header className="h-14 shrink-0 border-b border-border bg-canvas-surface">
+      <header className="h-14 shrink-0 border-b border-border-shell bg-canvas-shell">
         <div className="h-full px-4 sm:px-6 flex items-center justify-between gap-4">
           <div className="flex items-center gap-6 min-w-0">
             <button
@@ -70,7 +70,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                     aria-current={active ? 'page' : undefined}
                     className={cn(
                       'h-8 px-3 rounded text-sm font-medium transition-colors',
-                      active ? 'bg-canvas-raised text-fg' : 'text-fg-muted hover:text-fg'
+                      active ? 'bg-canvas-shell-raised text-fg' : 'text-fg-muted hover:text-fg'
                     )}
                   >
                     {p.label}
@@ -116,13 +116,13 @@ export const AppShell: React.FC<AppShellProps> = ({
 
       <div className="flex-1 flex min-h-0">
         {sidebar && (
-          <aside className="w-60 shrink-0 border-r border-border bg-canvas-surface hidden md:block">
+          <aside className="w-60 shrink-0 border-r border-border-shell bg-canvas-shell hidden md:block">
             <div className="sticky top-0 p-3">{sidebar}</div>
           </aside>
         )}
 
         <div className="flex-1 min-w-0 flex flex-col">
-          {mobileNav && <div className="md:hidden border-b border-border bg-canvas-surface">{mobileNav}</div>}
+          {mobileNav && <div className="md:hidden border-b border-border-shell bg-canvas-shell">{mobileNav}</div>}
           <div className={cn('w-full mx-auto px-4 sm:px-6 pt-7 pb-5 flex flex-col sm:flex-row sm:items-end justify-between gap-4', maxW)}>
             <div className="min-w-0">
               <h1 className="text-2xl font-semibold tracking-[-0.015em] text-fg">{portalName}</h1>

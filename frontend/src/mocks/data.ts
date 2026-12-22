@@ -91,6 +91,18 @@ export const parcels: Parcel[] = [
   parcel('DS-7702-P', 'u-aditya', 'CAMPUS-NERUL', 'L-03', 'Amazon', 33, 'COLLECTED'),
 ];
 
+// A week of earlier, collected parcels so the admin trend has real shape
+const carriers = ['Amazon', 'Flipkart', 'BlueDart', 'Delhivery', 'DTDC', 'Swiggy'];
+const students = users.filter((u) => u.role === 'RECIPIENT');
+for (let i = 0; i < 26; i++) {
+  const u = students[(i * 5) % students.length];
+  const expired = i % 9 === 4;
+  const hoursAgo = (expired ? 52 : 30) + ((i * 37) % 120);
+  const locker = `L-${String(((i * 7) % 12) + 1).padStart(2, '0')}`;
+  const code = `DS-${String(1100 + ((i * 271) % 8800)).padStart(4, '0')}-${'ABCDEFGHJKLMNPRSTUVWXYZ'[i % 23]}`;
+  parcels.push(parcel(code, u.id, u.campus_id!, locker, carriers[i % carriers.length], hoursAgo, expired ? 'EXPIRED' : 'COLLECTED'));
+}
+
 let auditSeq = 0;
 export function audit(action: string, p: Parcel | null, hoursAgo: number, details: Record<string, unknown> = {}, actor = 'System'): AuditLog {
   return {

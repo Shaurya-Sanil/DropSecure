@@ -9,8 +9,11 @@ export const CodeInput: React.FC<{
   autoFocus?: boolean;
   invalid?: boolean;
   id?: string;
+  /** Kiosks draw their own keypad, so the device keyboard stays closed. */
+  nativeKeyboard?: boolean;
+  size?: 'md' | 'lg';
   'aria-describedby'?: string;
-}> = ({ value, onChange, length = 6, autoFocus, invalid, id, ...rest }) => {
+}> = ({ value, onChange, length = 6, autoFocus, invalid, id, nativeKeyboard = true, size = 'md', ...rest }) => {
   const ref = useRef<HTMLInputElement>(null);
   const [focused, setFocused] = useState(false);
   const chars = value.split('');
@@ -22,7 +25,7 @@ export const CodeInput: React.FC<{
         ref={ref}
         id={id}
         type="text"
-        inputMode="numeric"
+        inputMode={nativeKeyboard ? 'numeric' : 'none'}
         autoComplete="one-time-code"
         pattern="[0-9]*"
         maxLength={length}
@@ -42,7 +45,7 @@ export const CodeInput: React.FC<{
             <div
               key={i}
               className={cn(
-                'h-16 sm:h-[4.5rem] rounded-md border bg-canvas-base flex items-center justify-center font-mono text-3xl font-semibold text-fg tabular-nums transition-[border-color,box-shadow] duration-150',
+                size === 'lg' ? 'h-20 rounded-lg border bg-canvas-base flex items-center justify-center font-mono text-4xl font-semibold text-fg tabular-nums transition-[border-color,box-shadow] duration-150' : 'h-16 sm:h-[4.5rem] rounded-md border bg-canvas-base flex items-center justify-center font-mono text-3xl font-semibold text-fg tabular-nums transition-[border-color,box-shadow] duration-150',
                 invalid
                   ? 'border-status-danger/70'
                   : isActive

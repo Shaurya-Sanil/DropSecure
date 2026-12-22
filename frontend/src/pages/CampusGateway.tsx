@@ -11,7 +11,7 @@ const portals = [
   {
     id: 'courier',
     title: 'Courier drop-off',
-    who: 'Delivery partners at the gate',
+    who: 'On the courier’s phone',
     description: 'Pick the student, photograph the parcel, lock it in a free compartment.',
     access: 'No sign-in',
     path: '/courier',
@@ -20,7 +20,7 @@ const portals = [
   {
     id: 'kiosk',
     title: 'Collection kiosk',
-    who: 'Touch terminal at the gate',
+    who: 'Tablet at the gate',
     description: 'Enter a tracking code and the 6-digit pickup code to open the locker door.',
     access: 'Walk-up',
     path: '/kiosk',
@@ -29,7 +29,7 @@ const portals = [
   {
     id: 'student',
     title: 'Student portal',
-    who: 'Hostel residents',
+    who: 'Phone or computer',
     description: `See what arrived, its photo, and how long you have before the ${CONFIG.EXPIRY_WINDOW_HOURS}-hour window closes.`,
     access: 'Campus sign-in',
     path: '/student',
@@ -38,7 +38,7 @@ const portals = [
   {
     id: 'admin',
     title: 'Operations console',
-    who: 'Campus operations staff',
+    who: 'Campus operations desk',
     description: 'Waiting and overdue parcels, locker occupancy, the audit trail and reminder sweeps.',
     access: 'Staff sign-in',
     path: '/admin',
@@ -56,7 +56,7 @@ export const CampusGateway: React.FC = () => {
   return (
     <div className="min-h-screen bg-canvas-base text-fg flex flex-col">
       <SampleDataBanner />
-      <header className="h-14 border-b border-border bg-canvas-surface px-4 sm:px-6 flex items-center justify-between">
+      <header className="h-14 border-b border-border-shell bg-canvas-shell px-4 sm:px-6 flex items-center justify-between">
         <Wordmark />
         <span className="text-xs text-fg-subtle">
           <span className="font-mono">{CONFIG.APP_VERSION}</span>

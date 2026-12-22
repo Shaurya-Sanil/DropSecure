@@ -10,6 +10,8 @@ interface SmartLockerGridProps {
   campusName?: string;
   stationName?: string;
   onSelectLocker?: (lockerNum: string) => void;
+  /** Kiosk tablets get taller doors for touch. */
+  size?: 'md' | 'lg';
 }
 
 const normalise = (value: string | undefined, num: number, id: string) => {
@@ -31,6 +33,7 @@ export const SmartLockerGrid: React.FC<SmartLockerGridProps> = ({
   parcels = [],
   stationName = 'Station #1',
   onSelectLocker,
+  size = 'md',
 }) => {
   const [demoOpenLocker, setDemoOpenLocker] = useState<string | null>(null);
 
@@ -87,7 +90,10 @@ export const SmartLockerGrid: React.FC<SmartLockerGridProps> = ({
     }
   };
 
-  const heights = { Small: 'h-[4.75rem]', Medium: 'h-[5.75rem]', Large: 'h-[7rem]' };
+  const heights =
+    size === 'lg'
+      ? { Small: 'h-[5.5rem]', Medium: 'h-[7rem]', Large: 'h-[8.75rem]' }
+      : { Small: 'h-[4.75rem]', Medium: 'h-[5.75rem]', Large: 'h-[7rem]' };
 
   return (
     <div>
@@ -148,8 +154,8 @@ export const SmartLockerGrid: React.FC<SmartLockerGridProps> = ({
                   <span className="flex items-center gap-1 min-w-0">
                     <Lock className="h-3 w-3 shrink-0 text-fg-subtle" strokeWidth={2} aria-hidden="true" />
                     <span className="font-mono text-2xs sm:text-xs text-fg-muted truncate">
-                      <span className="hidden sm:inline">{l.parcel?.tracking_code}</span>
-                      <span className="sm:hidden">{l.parcel?.tracking_code?.replace(/^DS-/, '')}</span>
+                      <span className={size === 'lg' ? 'hidden' : 'hidden sm:inline'}>{l.parcel?.tracking_code}</span>
+                      <span className={size === 'lg' ? '' : 'sm:hidden'}>{l.parcel?.tracking_code?.replace(/^DS-/, '')}</span>
                     </span>
                   </span>
                 ) : (

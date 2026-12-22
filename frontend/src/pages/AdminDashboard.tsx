@@ -5,8 +5,11 @@ import { Input, Select, Notice } from '../components/ui/Field';
 import { CONFIG, cn } from '../components/ui/utils';
 import { SignInPanel } from '../components/SignInPanel';
 import { api, tokenStorage } from '../services/api';
-import { DashboardMetrics, AuditLog, OutboxItem, User, Campus } from '../types';
-import { BellRing, RefreshCw, Users, Search, Server, FileText, Mail, LayoutGrid, X } from 'lucide-react';
+import { DashboardMetrics, AuditLog, OutboxItem, User, Campus, Parcel } from '../types';
+import { Dialog } from '../components/ui/Dialog';
+import { StatusBadge } from '../components/ui/StatusBadge';
+import { Datum } from '../components/ui/Slip';
+import { BellRing, RefreshCw, Users, Search, Server, FileText, Mail, LayoutGrid, X, Package, ChevronRight } from 'lucide-react';
 
 interface AdminDashboardProps {
   currentUser?: User | null;
@@ -14,10 +17,11 @@ interface AdminDashboardProps {
   onLogout?: () => void;
 }
 
-type AdminTab = 'overview' | 'audit' | 'students' | 'outbox' | 'health';
+type AdminTab = 'overview' | 'parcels' | 'audit' | 'students' | 'outbox' | 'health';
 
 const NAV: Array<{ id: AdminTab; label: string; icon: typeof LayoutGrid }> = [
   { id: 'overview', label: 'Overview', icon: LayoutGrid },
+  { id: 'parcels', label: 'Parcels', icon: Package },
   { id: 'audit', label: 'Audit log', icon: FileText },
   { id: 'students', label: 'Students', icon: Users },
   { id: 'outbox', label: 'Notifications', icon: Mail },
@@ -58,6 +62,93 @@ const relTime = (iso: string) => {
 
 const shortCampus = (name: string) => name.replace(/\s*\(.*\)\s*$/, '');
 
+const H = 3600 * 1000;
+const hoursSince = (iso: string) => (Date.now() - new Date(iso).getTime()) / H;
+const leftOf = (p: Parcel) => {
+  const exp = p.otp_expires_at ? new Date(p.otp_expires_at).getTime() : new Date(p.created_at).getTime() + CONFIG.EXPIRY_WINDOW_HOURS * H;
+  return Math.max(0, exp - Date.now()) / H;
+};
+const dur = (h: number) => (h >= 1 ? `${Math.floor(h)}h ${String(Math.floor((h % 1) * 60)).padStart(2, '0')}m` : `${Math.max(1, Math.round(h * 60))}m`);
+
+/** Drop-offs per day for the last 7 days, stacked by what became of them. */
+const WeekChart: React.FC<{ parcels: Parcel[] }> = ({ parcels }) => {
+  const days = Array.from({ length: 7 }, (_, i) => {
+    const d = new Date();
+    d.setHours(0, 0, 0, 0);
+    d.setDate(d.getDate() - (6 - i));
+    return d;
+  });
+  const rows = days.map((d) => {
+    const end = new Date(d);
+    end.setDate(end.getDate() + 1);
+    const inDay = parcels.filter((p) => {
+      const t = new Date(p.created_at);
+      return t >= d && t < end;
+    });
+    return {
+      label: d.toLocaleDateString(undefined, { weekday: 'short' }),
+      date: d.getDate(),
+      collected: inDay.filter((p) => p.status === 'COLLECTED').length,
+      waiting: inDay.filter((p) => p.status === 'PENDING').length,
+      expired: inDay.filter((p) => p.status === 'EXPIRED').length,
+    };
+  });
+  const max = Math.max(4, ...rows.map((r) => r.collected + r.waiting + r.expired));
+  const total = rows.reduce((n, r) => n + r.collected + r.waiting + r.expired, 0);
+  const W = 640;
+  const Hh = 180;
+  const bw = 44;
+  const gap = (W - bw * 7) / 6;
+  const y = (v: number) => (v / max) * (Hh - 24);
+  const series: Array<['collected' | 'waiting' | 'expired', string]> = [
+    ['collected', 'fill-status-success'],
+    ['waiting', 'fill-status-info'],
+    ['expired', 'fill-status-danger'],
+  ];
+  return (
+    <figure>
+      <svg viewBox={`0 0 ${W} ${Hh + 36}`} className="w-full h-auto" role="img" aria-label={`${total} drop-offs in the last 7 days`}>
+        {[0.25, 0.5, 0.75, 1].map((f) => (
+          <line key={f} x1={0} x2={W} y1={Hh - y(max * f)} y2={Hh - y(max * f)} className="stroke-border" strokeWidth={1} />
+        ))}
+        <line x1={0} x2={W} y1={Hh} y2={Hh} className="stroke-border-strong" strokeWidth={1} />
+        {rows.map((r, i) => {
+          let acc = 0;
+          const x = i * (bw + gap);
+          const sum = r.collected + r.waiting + r.expired;
+          return (
+            <g key={i}>
+              {series.map(([k, cls]) => {
+                const v = r[k];
+                if (!v) return null;
+                const h = y(v);
+                acc += h;
+                return <rect key={k} x={x} y={Hh - acc} width={bw} height={Math.max(0, h - 2)} rx={2} className={cls} />;
+              })}
+              {sum > 0 && (
+                <text x={x + bw / 2} y={Hh - acc - 6} textAnchor="middle" className="fill-fg-muted text-[12px] tabular-nums">
+                  {sum}
+                </text>
+              )}
+              <text x={x + bw / 2} y={Hh + 18} textAnchor="middle" className={cn('text-[12px]', i === 6 ? 'fill-fg' : 'fill-fg-subtle')}>
+                {i === 6 ? 'Today' : r.label}
+              </text>
+              <text x={x + bw / 2} y={Hh + 32} textAnchor="middle" className="fill-fg-subtle text-[11px] tabular-nums">
+                {r.date}
+              </text>
+            </g>
+          );
+        })}
+      </svg>
+      <figcaption className="mt-2 flex flex-wrap gap-4 text-xs text-fg-muted">
+        <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-status-success" />Collected</span>
+        <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-status-info" />Still waiting</span>
+        <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-status-danger" />Expired</span>
+      </figcaption>
+    </figure>
+  );
+};
+
 const TableShell: React.FC<{ title: string; count: React.ReactNode; tools?: React.ReactNode; children: React.ReactNode }> = ({
   title,
   count,
@@ -87,6 +178,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onL
   const [outboxItems, setOutboxItems] = useState<OutboxItem[]>([]);
   const [campuses, setCampuses] = useState<Campus[]>([]);
   const [students, setStudents] = useState<User[]>([]);
+  const [allParcels, setAllParcels] = useState<Parcel[]>([]);
+  const [parcelStatus, setParcelStatus] = useState<'ALL' | 'PENDING' | 'COLLECTED' | 'EXPIRED'>('ALL');
+  const [parcelQuery, setParcelQuery] = useState('');
+  const [openParcel, setOpenParcel] = useState<Parcel | null>(null);
   const [selectedCampusFilter, setSelectedCampusFilter] = useState<string>('ALL');
   const [loading, setLoading] = useState<boolean>(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -109,13 +204,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onL
       setLoading(true);
       setLoadError(null);
       const campId = selectedCampusFilter === 'ALL' ? undefined : selectedCampusFilter;
-      const [mRes, aRes, oRes, cRes, sRes] = await Promise.all([
+      const [mRes, aRes, oRes, cRes, sRes, pRes] = await Promise.all([
         api.getDashboardStats(campId),
         api.getAuditLogs(100, campId),
         api.getOutbox(campId),
         api.getCampuses(),
         api.getRecipients(campId),
+        api.getParcels().catch(() => ({ parcels: [] as Parcel[] })),
       ]);
+      setAllParcels(pRes.parcels);
       setMetrics(mRes.metrics);
       setRecentAudit(mRes.recentAudit || []);
       setAuditLogs(aRes.auditLogs);
@@ -176,6 +273,26 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onL
     () => (eventFilter === 'ALL' ? auditLogs : auditLogs.filter((a) => a.action === eventFilter)),
     [auditLogs, eventFilter]
   );
+  const scopedParcels = useMemo(
+    () => (selectedCampusFilter === 'ALL' ? allParcels : allParcels.filter((p) => p.campus_id === selectedCampusFilter)),
+    [allParcels, selectedCampusFilter]
+  );
+  const attention = useMemo(
+    () =>
+      scopedParcels
+        .filter((p) => p.status === 'PENDING' && hoursSince(p.created_at) > CONFIG.STALE_THRESHOLD_HOURS)
+        .sort((a, b) => leftOf(a) - leftOf(b)),
+    [scopedParcels]
+  );
+  const filteredParcels = useMemo(() => {
+    const q = parcelQuery.trim().toLowerCase();
+    return scopedParcels.filter(
+      (p) =>
+        (parcelStatus === 'ALL' || p.status === parcelStatus) &&
+        (!q || [p.tracking_code, p.recipient_name, p.recipient_room, p.carrier, p.locker_number].some((v) => (v || '').toLowerCase().includes(q)))
+    );
+  }, [scopedParcels, parcelStatus, parcelQuery]);
+
   const auditActions = useMemo(() => Array.from(new Set(auditLogs.map((a) => a.action))), [auditLogs]);
 
   if (!currentUser) {
@@ -344,6 +461,63 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onL
             </section>
 
             <div className="grid xl:grid-cols-[minmax(0,1fr)_22rem] gap-6 items-start">
+              <div className="space-y-6 min-w-0">
+              <TableShell title="Drop-offs, last 7 days" count={scopedParcels.filter((p) => hoursSince(p.created_at) < 7 * 24).length}>
+                <div className="px-4 pt-5 pb-4">
+                  {allParcels.length === 0 && loading ? <div className="h-48 rounded skeleton-loading" /> : <WeekChart parcels={scopedParcels} />}
+                </div>
+              </TableShell>
+              <TableShell
+                title={`Waiting over ${CONFIG.STALE_THRESHOLD_HOURS}h`}
+                count={attention.length}
+                tools={
+                  <button onClick={() => setActiveTab('parcels')} className="text-sm text-fg-muted hover:text-fg underline underline-offset-4">
+                    All parcels
+                  </button>
+                }
+              >
+                {attention.length === 0 ? (
+                  <p className="px-4 py-6 text-sm text-fg-muted">{loading ? 'Loading…' : 'Nothing overdue. Every waiting parcel is under a day old.'}</p>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-sm">
+                      <thead className="border-b border-border">
+                        <tr>
+                          <th className={th}>Parcel</th>
+                          <th className={th}>Student</th>
+                          <th className={cn(th, 'hidden md:table-cell')}>Campus</th>
+                          <th className={cn(th, 'text-right')}>Waiting</th>
+                          <th className={cn(th, 'text-right')}>Closes in</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border">
+                        {attention.slice(0, 6).map((p) => {
+                          const left = leftOf(p);
+                          return (
+                            <tr key={p.id} onClick={() => setOpenParcel(p)} className="cursor-pointer hover:bg-canvas-raised/60">
+                              <td className={td}>
+                                <span className="font-mono text-fg">{p.tracking_code}</span>
+                                <span className="block text-xs text-fg-subtle">
+                                  {p.carrier} · <span className="font-mono">{p.locker_number}</span>
+                                </span>
+                              </td>
+                              <td className={td}>
+                                <span className="text-fg">{p.recipient_name}</span>
+                                <span className="block text-xs text-fg-subtle">{p.recipient_room}</span>
+                              </td>
+                              <td className={cn(td, 'text-fg-muted hidden md:table-cell')}>{campusName(p.campus_id)}</td>
+                              <td className={cn(td, 'text-right tabular-nums text-fg-muted whitespace-nowrap')}>{dur(hoursSince(p.created_at))}</td>
+                              <td className={cn(td, 'text-right tabular-nums whitespace-nowrap font-medium', left < 6 ? 'text-status-danger' : 'text-status-warning')}>
+                                {dur(left)}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </TableShell>
               <TableShell title="Lockers by campus" count={campuses.length}>
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm">
@@ -401,6 +575,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onL
                 </div>
               </TableShell>
 
+              </div>
               <TableShell
                 title="Recent activity"
                 count=""
@@ -432,6 +607,104 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onL
               </TableShell>
             </div>
           </>
+        )}
+
+        {activeTab === 'parcels' && (
+          <TableShell
+            title="Parcels"
+            count={filteredParcels.length}
+            tools={
+              <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                <div role="radiogroup" aria-label="Status" className="inline-flex rounded-md border border-border p-0.5">
+                  {(
+                    [
+                      ['ALL', 'All'],
+                      ['PENDING', 'Waiting'],
+                      ['COLLECTED', 'Collected'],
+                      ['EXPIRED', 'Expired'],
+                    ] as const
+                  ).map(([v, l]) => (
+                    <button
+                      key={v}
+                      role="radio"
+                      aria-checked={parcelStatus === v}
+                      onClick={() => setParcelStatus(v)}
+                      className={cn(
+                        'h-8 px-3 rounded text-sm font-medium',
+                        parcelStatus === v ? 'bg-canvas-overlay text-fg' : 'text-fg-muted hover:text-fg'
+                      )}
+                    >
+                      {l}
+                    </button>
+                  ))}
+                </div>
+                <div className="relative flex-1 sm:w-56">
+                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-fg-subtle" strokeWidth={1.75} aria-hidden="true" />
+                  <Input
+                    aria-label="Search parcels"
+                    placeholder="Code, student, locker"
+                    value={parcelQuery}
+                    onChange={(e) => setParcelQuery(e.target.value)}
+                    className="h-9 pl-9"
+                  />
+                </div>
+              </div>
+            }
+          >
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="border-b border-border">
+                  <tr>
+                    <th className={th}>Parcel</th>
+                    <th className={th}>Student</th>
+                    <th className={cn(th, 'hidden md:table-cell')}>Campus</th>
+                    <th className={cn(th, 'hidden lg:table-cell')}>Dropped off</th>
+                    <th className={th}>Status</th>
+                    <th className={cn(th, 'w-8')}>
+                      <span className="sr-only">Open</span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {filteredParcels.map((p) => (
+                    <tr key={p.id} onClick={() => setOpenParcel(p)} className="cursor-pointer hover:bg-canvas-raised/60">
+                      <td className={td}>
+                        <span className="font-mono text-fg">{p.tracking_code}</span>
+                        <span className="block text-xs text-fg-subtle">
+                          {p.carrier} · <span className="font-mono">{p.locker_number}</span>
+                        </span>
+                      </td>
+                      <td className={td}>
+                        <span className="text-fg">{p.recipient_name}</span>
+                        <span className="block text-xs text-fg-subtle">{p.recipient_room}</span>
+                      </td>
+                      <td className={cn(td, 'text-fg-muted hidden md:table-cell')}>{campusName(p.campus_id)}</td>
+                      <td className={cn(td, 'text-fg-muted tabular-nums whitespace-nowrap hidden lg:table-cell')}>{fmtTime(p.created_at)}</td>
+                      <td className={td}>
+                        {p.status === 'PENDING' ? (
+                          <span className={cn('text-sm tabular-nums whitespace-nowrap', leftOf(p) < 24 ? 'text-status-warning' : 'text-status-info')}>
+                            {dur(leftOf(p))} left
+                          </span>
+                        ) : (
+                          <StatusBadge status={p.status as 'COLLECTED' | 'EXPIRED'} />
+                        )}
+                      </td>
+                      <td className={cn(td, 'text-fg-subtle')}>
+                        <ChevronRight className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                      </td>
+                    </tr>
+                  ))}
+                  {filteredParcels.length === 0 && (
+                    <tr>
+                      <td colSpan={6} className="px-4 py-8 text-center text-sm text-fg-subtle">
+                        {loading ? 'Loading…' : 'No parcels match these filters.'}
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </TableShell>
         )}
 
         {activeTab === 'audit' && (
@@ -590,6 +863,64 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onL
               Sized for the free tier. Scaling path: Application Load Balancer in front of more instances, and RDS Multi-AZ.
             </p>
           </TableShell>
+        )}
+        {openParcel && (
+          <Dialog
+            open
+            onOpenChange={(o) => !o && setOpenParcel(null)}
+            title={<span className="font-mono">{openParcel.tracking_code}</span>}
+            description={`${openParcel.recipient_name} · ${campusName(openParcel.campus_id)} · locker ${openParcel.locker_number}`}
+            className="max-w-xl"
+            footer={
+              <Button variant="secondary" onClick={() => setOpenParcel(null)}>
+                Close
+              </Button>
+            }
+          >
+            <div className="grid sm:grid-cols-[10rem_minmax(0,1fr)] gap-5">
+              <img
+                src={openParcel.imageUrl || '/demo-package.jpeg'}
+                alt={`Drop-off photo for ${openParcel.tracking_code}`}
+                className="w-full aspect-square rounded-md object-cover bg-canvas-base"
+                onError={(e) => ((e.target as HTMLImageElement).src = '/demo-package.jpeg')}
+              />
+              <dl className="grid grid-cols-2 gap-x-5 gap-y-3 content-start">
+                <Datum label="Status">
+                  {openParcel.status === 'PENDING' ? `Waiting, ${dur(leftOf(openParcel))} left` : openParcel.status === 'COLLECTED' ? 'Collected' : 'Expired'}
+                </Datum>
+                <Datum label="Carrier">{openParcel.carrier}</Datum>
+                <Datum label="Dropped off">{fmtTime(openParcel.created_at)}</Datum>
+                <Datum label="Room">{openParcel.recipient_room || '—'}</Datum>
+                <Datum label="Wrong codes" mono>
+                  {openParcel.otp_attempts} of 5
+                </Datum>
+                <Datum label="Reminders" mono>
+                  {openParcel.reminder_count}
+                </Datum>
+              </dl>
+            </div>
+            <h3 className="mt-6 mb-2 text-sm font-semibold text-fg">Audit trail</h3>
+            <ul className="divide-y divide-border rounded-md border border-border">
+              {auditLogs
+                .filter((a) => a.parcel_id === openParcel.id || a.tracking_code === openParcel.tracking_code)
+                .map((a) => {
+                  const ev = eventOf(a.action);
+                  return (
+                    <li key={a.id} className="px-3 py-2.5 flex items-baseline gap-3">
+                      <span className={cn('h-2 w-2 rounded-full shrink-0', ev.dot)} aria-hidden="true" />
+                      <span className="flex-1 min-w-0 text-sm text-fg">
+                        {ev.label}
+                        <span className="text-fg-subtle"> · {a.actor_name || 'System'}</span>
+                      </span>
+                      <span className="text-xs text-fg-subtle tabular-nums whitespace-nowrap">{fmtTime(a.created_at)}</span>
+                    </li>
+                  );
+                })}
+              {auditLogs.filter((a) => a.parcel_id === openParcel.id || a.tracking_code === openParcel.tracking_code).length === 0 && (
+                <li className="px-3 py-3 text-sm text-fg-subtle">No events in the last 100 audit records.</li>
+              )}
+            </ul>
+          </Dialog>
         )}
       </div>
     </AppShell>

@@ -16,6 +16,8 @@ Mode: Operate. Standard web controls everywhere; the world contributes type, pal
 | `canvas.surface` | `#111916` | Panels, header, sidebar |
 | `canvas.raised` | `#18221E` | Locker-bank frame, chips, hover |
 | `canvas.overlay` | `#1F2B26` | Selected nav, occupied doors |
+| `canvas.shell` / `shell-raised` | `#0F261E` / `#16322A` | Committed shell colour: app header, admin rail, kiosk banner, courier top bar |
+| `border.shell` | `#1E3D32` | Edges of the shell |
 | `border.subtle / DEFAULT / muted / strong` | `#1A2420 / #26332D / #35453D / #4A5C53` | Hairlines, inputs, perforations |
 | `fg` | `#ECE8DE` | Primary text (security-paper white), 14.6:1 on surface |
 | `fg.muted` | `#A7B0A9` | Secondary text, 8.0:1 on surface |
@@ -45,6 +47,13 @@ Rules: one accent; state colours only where they carry a state, always with a te
 
 1. **Slip** (`components/ui/Slip.tsx`): stub and body split by a dashed perforation with notches at both ends. Used for student parcels, the gateway sample, and the courier and kiosk confirmations.
 2. **Guilloche** (`components/ui/Guilloche.tsx`): hairline interlaced strands in accent at 10 to 30% opacity, only behind codes and the countdown amount box. Never as page decoration.
+
+## One app, four devices
+
+- **Courier (phone):** full-screen flow, no portal tabs. Top bar with back, station and a 6-segment progress bar; one question per screen (campus, student, carrier, compartment, photo, review); a fixed bottom bar with one primary action in thumb reach. Success prints a slip and goes straight back to "who is it for" at the same gate.
+- **Kiosk (tablet):** full-screen terminal with a station banner, clock and a staff-only station picker. Start screen, then a code screen with an on-screen keypad (the device keyboard stays closed), then a release screen that returns to the start on its own after 20 seconds. A half-finished pickup clears after 60 seconds without input. Taller locker doors for touch.
+- **Student (phone or computer):** parcel cards with the countdown; on phones each card has "Pickup code" and "At the kiosk"; on desktop a side panel shows the photo, the rotating QR and code inline, and the parcel's history.
+- **Operations (desktop first):** shell rail, counts strip, 7-day drop-off chart, "waiting over 24h" list, lockers by campus, recent activity, a filterable parcels table and a parcel detail dialog with its audit trail.
 
 ## Components
 
