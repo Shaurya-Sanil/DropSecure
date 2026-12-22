@@ -325,3 +325,16 @@ DropSecure is purposefully architected as a cost-effective, Free-Tier-friendly d
 - **License:** Open-source under the [MIT License](LICENSE).
 - **Contributing:** See the [Contributing & Quickstart Guide](CONTRIBUTING.md) for local Docker, testing, and migration workflows.
 - **Architectural Decision Records:** Consult [docs/DECISIONS.md](docs/DECISIONS.md) for detailed reasoning behind network boundaries, OIDC pipelines, and storage semantics.
+
+---
+
+## 🎨 Previewing the UI without AWS
+
+The frontend can run on built-in sample data, so the screens can be reviewed while the cloud backend is offline:
+
+```bash
+cd frontend
+VITE_MOCK_API=true npm run dev
+```
+
+Sample sign-ins: `alice@student.dropsecure.edu` / `Student@123` and `admin@dropsecure.edu` / `Admin@123`. The sample pickup code is `123456`, and the rotating QR code also works at the kiosk. Without `VITE_MOCK_API=true` the app talks to the real `/api` as before, and the sample data is left out of the build. Design rules are in [`frontend/DESIGN.md`](frontend/DESIGN.md).

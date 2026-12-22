@@ -1,57 +1,39 @@
 import React from 'react';
 import { cn } from './utils';
+import { CONFIG } from './utils';
 
 export interface StatusBadgeProps {
-  status: 'PENDING' | 'COLLECTED' | 'EXPIRED' | 'ONLINE' | 'OFFLINE' | 'DEGRADED';
+  status: 'PENDING' | 'COLLECTED' | 'EXPIRED' | 'ONLINE' | 'OFFLINE' | 'DEGRADED' | 'MAINTENANCE';
   label?: string;
   className?: string;
 }
 
-export const StatusBadge: React.FC<StatusBadgeProps> = ({ status, label, className }) => {
-  const getStyles = () => {
-    switch (status) {
-      case 'COLLECTED':
-      case 'ONLINE':
-        return {
-          dot: 'bg-status-success',
-          text: 'text-fg',
-          display: label || (status === 'COLLECTED' ? 'Collected' : 'Operational'),
-        };
-      case 'PENDING':
-        return {
-          dot: 'bg-status-warning',
-          text: 'text-fg',
-          display: label || 'Awaiting pickup',
-        };
-      case 'EXPIRED':
-      case 'OFFLINE':
-      case 'DEGRADED':
-        return {
-          dot: 'bg-status-danger',
-          text: 'text-fg',
-          display: label || (status === 'EXPIRED' ? 'Expired (>48h)' : 'Degraded'),
-        };
-      default:
-        return {
-          dot: 'bg-fg-muted',
-          text: 'text-fg-muted',
-          display: label || status,
-        };
-    }
-  };
+const STYLES: Record<string, { dot: string; text: string; label: string }> = {
+  PENDING: { dot: 'bg-status-info', text: 'text-status-info', label: 'Awaiting pickup' },
+  COLLECTED: { dot: 'bg-status-success', text: 'text-status-success', label: 'Collected' },
+  EXPIRED: {
+    dot: 'bg-status-danger',
+    text: 'text-status-danger',
+    label: `Expired after ${CONFIG.EXPIRY_WINDOW_HOURS}h`,
+  },
+  ONLINE: { dot: 'bg-status-success', text: 'text-status-success', label: 'Operational' },
+  OFFLINE: { dot: 'bg-status-danger', text: 'text-status-danger', label: 'Offline' },
+  DEGRADED: { dot: 'bg-status-warning', text: 'text-status-warning', label: 'Degraded' },
+  MAINTENANCE: { dot: 'bg-status-warning', text: 'text-status-warning', label: 'Maintenance' },
+};
 
-  const style = getStyles();
+export const StatusBadge: React.FC<StatusBadgeProps> = ({ status, label, className }) => {
+  const style = STYLES[status] || { dot: 'bg-fg-subtle', text: 'text-fg-muted', label: status };
 
   return (
     <span
       className={cn(
-        'inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-xs font-medium bg-canvas-raised border border-border text-fg',
+        'inline-flex items-center gap-1.5 h-6 px-2 rounded-sm text-xs font-medium bg-canvas-raised whitespace-nowrap',
         className
       )}
     >
-      <span className={cn('h-1.5 w-1.5 rounded-full shrink-0', style.dot)} />
-      <span className={style.text}>{style.display}</span>
+      <span className={cn('h-1.5 w-1.5 rounded-full shrink-0', style.dot)} aria-hidden="true" />
+      <span className={style.text}>{label || style.label}</span>
     </span>
   );
 };
-

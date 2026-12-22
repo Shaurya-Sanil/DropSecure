@@ -1,15 +1,12 @@
 import React, { useRef, useState } from 'react';
-import { Camera, Image as ImageIcon, RotateCcw, Check, UploadCloud } from 'lucide-react';
+import { Camera, ImagePlus, RotateCcw, Check } from 'lucide-react';
 
 interface CameraCaptureProps {
   onPhotoSelected: (file: File) => void;
   selectedFile: File | null;
 }
 
-export const CameraCapture: React.FC<CameraCaptureProps> = ({
-  onPhotoSelected,
-  selectedFile,
-}) => {
+export const CameraCapture: React.FC<CameraCaptureProps> = ({ onPhotoSelected, selectedFile }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
 
@@ -17,8 +14,7 @@ export const CameraCapture: React.FC<CameraCaptureProps> = ({
     if (e.target.files && e.target.files[0]) {
       const file = e.target.files[0];
       onPhotoSelected(file);
-      const objectUrl = URL.createObjectURL(file);
-      setPreviewUrl(objectUrl);
+      setPreviewUrl(URL.createObjectURL(file));
     }
   };
 
@@ -30,51 +26,38 @@ export const CameraCapture: React.FC<CameraCaptureProps> = ({
     }
   };
 
-  // Create a synthetic sample parcel photo on laptop/desktop demo without camera
+  // Laptop demos have no rear camera: draw a sample parcel photo instead
   const handleUseSamplePhoto = async () => {
     const canvas = document.createElement('canvas');
     canvas.width = 640;
     canvas.height = 480;
     const ctx = canvas.getContext('2d');
-    if (ctx) {
-      // Draw simulated parcel photo
-      ctx.fillStyle = '#1e293b';
-      ctx.fillRect(0, 0, 640, 480);
-      
-      // Cardboard box
-      ctx.fillStyle = '#b45309';
-      ctx.fillRect(140, 120, 360, 260);
-
-      // Shipping label
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(200, 180, 240, 140);
-
-      // Barcode lines
-      ctx.fillStyle = '#0f172a';
-      for (let i = 220; i < 420; i += 8) {
-        ctx.fillRect(i, 200, Math.random() > 0.4 ? 4 : 2, 50);
+    if (!ctx) return;
+    ctx.fillStyle = '#2a2f2c';
+    ctx.fillRect(0, 0, 640, 480);
+    ctx.fillStyle = '#b07a3e';
+    ctx.fillRect(140, 120, 360, 260);
+    ctx.fillStyle = '#9c6a33';
+    ctx.fillRect(140, 120, 360, 26);
+    ctx.fillStyle = '#f4f1ea';
+    ctx.fillRect(200, 180, 240, 140);
+    ctx.fillStyle = '#141414';
+    for (let i = 220; i < 420; i += 8) ctx.fillRect(i, 200, Math.random() > 0.4 ? 4 : 2, 50);
+    ctx.font = 'bold 15px monospace';
+    ctx.fillText('SAMPLE PARCEL PHOTO', 222, 282);
+    ctx.font = '12px sans-serif';
+    ctx.fillText('DropSecure demo capture', 222, 304);
+    canvas.toBlob((blob) => {
+      if (blob) {
+        const sampleFile = new File([blob], `demo-parcel-${Date.now()}.jpg`, { type: 'image/jpeg' });
+        onPhotoSelected(sampleFile);
+        setPreviewUrl(URL.createObjectURL(sampleFile));
       }
-
-      ctx.font = 'bold 16px monospace';
-      ctx.fillText('DROPSECURE PARCEL PROOF', 210, 280);
-      ctx.font = '12px sans-serif';
-      ctx.fillText('Gate Verification Photo', 210, 305);
-
-      canvas.toBlob((blob) => {
-        if (blob) {
-          const sampleFile = new File([blob], `demo-parcel-${Date.now()}.jpg`, {
-            type: 'image/jpeg',
-          });
-          onPhotoSelected(sampleFile);
-          setPreviewUrl(URL.createObjectURL(sampleFile));
-        }
-      }, 'image/jpeg');
-    }
+    }, 'image/jpeg');
   };
 
   return (
     <div className="w-full">
-      {/* Native Mobile Camera Input */}
       <input
         type="file"
         ref={fileInputRef}
@@ -85,56 +68,45 @@ export const CameraCapture: React.FC<CameraCaptureProps> = ({
       />
 
       {!selectedFile || !previewUrl ? (
-        <div className="space-y-3">
-          <div
+        <div className="grid sm:grid-cols-[minmax(0,1fr)_auto] gap-2">
+          <button
+            type="button"
             onClick={() => fileInputRef.current?.click()}
-            className="border-2 border-dashed border-slate-700 hover:border-brand-500/60 bg-slate-900/60 rounded-2xl p-6 sm:p-8 flex flex-col items-center justify-center cursor-pointer transition-all hover:bg-slate-900 group"
+            className="press h-24 rounded-md border border-dashed border-border-strong bg-canvas-base hover:bg-canvas-raised hover:border-fg-subtle flex items-center justify-center gap-3 text-fg"
           >
-            <div className="h-16 w-16 rounded-2xl bg-brand-500/10 border border-brand-500/20 text-brand-400 flex items-center justify-center mb-3 group-hover:scale-105 transition-transform">
-              <Camera className="h-8 w-8 stroke-[2.2]" />
-            </div>
-            <div className="text-center">
-              <span className="text-sm font-semibold text-slate-100 group-hover:text-brand-300">
-                Tap to Open Camera & Snap Proof
-              </span>
-              <p className="text-xs text-slate-400 mt-1">
-                Direct mobile capture (&lt;input type="file" capture&gt;)
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center justify-center space-x-2">
-            <button
-              type="button"
-              onClick={handleUseSamplePhoto}
-              className="text-xs text-slate-400 hover:text-brand-400 bg-slate-900 hover:bg-slate-800 border border-slate-800 px-3 py-1.5 rounded-lg flex items-center space-x-1.5 transition"
-            >
-              <ImageIcon className="h-3.5 w-3.5" />
-              <span>Use Simulated Parcel Photo (Laptop Demo)</span>
-            </button>
-          </div>
+            <Camera className="h-6 w-6 text-accent" strokeWidth={1.75} aria-hidden="true" />
+            <span className="text-left">
+              <span className="block text-base font-semibold">Take photo</span>
+              <span className="block text-xs text-fg-subtle">Label side up, whole parcel in frame</span>
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={handleUseSamplePhoto}
+            className="press h-11 sm:h-24 px-4 rounded-md border border-border-muted bg-canvas-base hover:bg-canvas-raised text-sm text-fg-muted hover:text-fg inline-flex items-center justify-center gap-2"
+          >
+            <ImagePlus className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+            Use sample photo
+          </button>
         </div>
       ) : (
-        <div className="relative rounded-2xl overflow-hidden border border-slate-700 bg-slate-950">
-          <img
-            src={previewUrl}
-            alt="Parcel Proof"
-            className="w-full h-56 sm:h-64 object-cover"
-          />
-          <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-transparent to-transparent flex items-end justify-between p-4">
-            <div className="flex items-center space-x-2 text-emerald-400 bg-slate-900/90 backdrop-blur-md px-3 py-1.5 rounded-lg border border-emerald-500/30 text-xs font-semibold">
-              <Check className="h-4 w-4" />
-              <span>Photo Attached ({(selectedFile.size / 1024).toFixed(0)} KB)</span>
-            </div>
-            <button
-              type="button"
-              onClick={handleRetake}
-              className="bg-slate-900/90 hover:bg-slate-800 text-slate-200 border border-slate-700 px-3 py-1.5 rounded-lg text-xs font-medium flex items-center space-x-1.5 backdrop-blur-md transition"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-              <span>Retake</span>
-            </button>
+        <div className="flex items-center gap-4 rounded-md border border-border-muted bg-canvas-base p-2.5">
+          <img src={previewUrl} alt="Parcel photo to be attached" className="h-16 w-20 sm:h-20 sm:w-28 shrink-0 rounded object-cover" />
+          <div className="min-w-0 flex-1">
+            <p className="flex items-center gap-1.5 text-sm font-medium text-status-success">
+              <Check className="h-4 w-4" strokeWidth={2.25} aria-hidden="true" />
+              Photo attached
+            </p>
+            <p className="text-xs text-fg-subtle mt-0.5 tabular-nums">{(selectedFile.size / 1024).toFixed(0)} KB<span className="hidden sm:inline"> · uploads on confirm</span></p>
           </div>
+          <button
+            type="button"
+            onClick={handleRetake}
+            className="press h-10 px-3 shrink-0 rounded text-sm text-fg-muted hover:text-fg hover:bg-canvas-raised inline-flex items-center gap-1.5"
+          >
+            <RotateCcw className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+            Retake
+          </button>
         </div>
       )}
     </div>
