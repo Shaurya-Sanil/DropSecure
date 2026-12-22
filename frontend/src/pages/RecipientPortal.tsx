@@ -1,22 +1,16 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { AppShell } from '../components/layout/AppShell';
 import { Button } from '../components/ui/Button';
 import { StatusBadge } from '../components/ui/StatusBadge';
-import { CONFIG } from '../components/ui/utils';
+import { Dialog } from '../components/ui/Dialog';
+import { Datum } from '../components/ui/Slip';
+import { GuillocheBand, GuillocheRosette } from '../components/ui/Guilloche';
+import { CONFIG, cn } from '../components/ui/utils';
+import { SignInPanel } from '../components/SignInPanel';
 import { api, tokenStorage } from '../services/api';
 import { Parcel, User } from '../types';
-import {
-  Clock,
-  QrCode,
-  RefreshCw,
-  AlertCircle,
-  Camera,
-  Eye,
-  X,
-  ShieldCheck,
-  Package,
-} from 'lucide-react';
-import { DynamicQrCode } from '../components/DynamicQrCode';
+import { QrCode, RefreshCw, ArrowRight, PackageOpen, ChevronRight, Maximize2 } from 'lucide-react';
+import { DynamicQrCode, QrPattern, useRotatingToken } from '../components/DynamicQrCode';
 
 interface RecipientPortalProps {
   currentUser: User | null;
@@ -25,36 +19,175 @@ interface RecipientPortalProps {
   onNavigateToKiosk?: (code: string, otpToken?: string) => void;
 }
 
-export const RecipientPortal: React.FC<RecipientPortalProps> = ({
-  currentUser,
-  onLoginSuccess,
-  onLogout,
-  onNavigateToKiosk,
-}) => {
+const H = 3600 * 1000;
+
+function timeLeft(parcel: Parcel) {
+  const createdAt = new Date(parcel.created_at).getTime();
+  const expiry = parcel.otp_expires_at
+    ? new Date(parcel.otp_expires_at).getTime()
+    : createdAt + CONFIG.EXPIRY_WINDOW_HOURS * H;
+  const ms = Math.max(0, expiry - Date.now());
+  return { hours: Math.floor(ms / H), mins: Math.floor((ms % H) / 60000), ms, expiry };
+}
+
+const fmt = (t: number | string) =>
+  new Date(t).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+
+const toneFor = (hours: number) => (hours < 6 ? 'text-status-danger' : hours < 24 ? 'text-status-warning' : 'text-fg');
+
+const Countdown: React.FC<{ parcel: Parcel; large?: boolean }> = ({ parcel, large }) => {
+  const left = timeLeft(parcel);
+  return (
+    <div className={cn('relative inline-flex rounded-md border border-border-muted bg-canvas-base overflow-hidden', large ? 'px-3.5 py-2' : 'px-2.5 py-1')}>
+      <GuillocheBand className="absolute inset-0 h-full w-full text-accent/[0.10]" seed={parcel.tracking_code.charCodeAt(3)} />
+      <span className={cn('relative font-mono font-semibold tabular-nums', large ? 'text-4xl' : 'text-xl', toneFor(left.hours))}>
+        {left.hours}h {String(left.mins).padStart(2, '0')}m
+      </span>
+    </div>
+  );
+};
+
+/** What happened to a parcel, from its own record. */
+const Timeline: React.FC<{ parcel: Parcel }> = ({ parcel }) => {
+  const created = new Date(parcel.created_at).getTime();
+  const left = timeLeft(parcel);
+  const items: Array<{ title: string; when: string; state: 'done' | 'next' | 'bad' }> = [
+    { title: `Dropped off by ${parcel.carrier || 'the courier'} in ${parcel.locker_number || 'L-01'}`, when: fmt(created), state: 'done' },
+    { title: 'Pickup code sent by email and SMS', when: fmt(created), state: 'done' },
+  ];
+  if (parcel.reminder_count > 0)
+    items.push({ title: 'Reminder sent', when: parcel.last_reminded_at ? fmt(parcel.last_reminded_at) : `After ${CONFIG.STALE_THRESHOLD_HOURS}h`, state: 'done' });
+  if (parcel.status === 'COLLECTED')
+    items.push({ title: `Collected${parcel.verified_by_name ? ` at the ${parcel.verified_by_name.toLowerCase()}` : ''}`, when: parcel.collected_at ? fmt(parcel.collected_at) : '', state: 'done' });
+  else if (parcel.status === 'EXPIRED') items.push({ title: 'Pickup window closed. Ask the security desk.', when: fmt(left.expiry), state: 'bad' });
+  else items.push({ title: 'Pickup window closes', when: fmt(left.expiry), state: 'next' });
+
+  return (
+    <ol className="relative">
+      {items.map((it, i) => (
+        <li key={i} className="relative pl-6 pb-4 last:pb-0">
+          {i < items.length - 1 && <span className="absolute left-[5px] top-3 bottom-0 w-px bg-border-muted" aria-hidden="true" />}
+          <span
+            className={cn(
+              'absolute left-0 top-1.5 h-[11px] w-[11px] rounded-full border-2',
+              it.state === 'done' ? 'bg-status-success border-status-success' : it.state === 'bad' ? 'bg-status-danger border-status-danger' : 'bg-canvas-base border-accent'
+            )}
+            aria-hidden="true"
+          />
+          <p className="text-sm text-fg">{it.title}</p>
+          <p className="text-xs text-fg-subtle tabular-nums">{it.when}</p>
+        </li>
+      ))}
+    </ol>
+  );
+};
+
+/** Desktop detail: the code lives right on the page, no dialog needed. */
+const PickupPanel: React.FC<{
+  parcel: Parcel;
+  onKiosk?: (code: string, token?: string) => void;
+  onPhoto: () => void;
+}> = ({ parcel, onKiosk, onPhoto }) => {
+  const { totpToken, secondsRemaining } = useRotatingToken(parcel.tracking_code);
+  const pending = parcel.status === 'PENDING';
+  return (
+    <div className="rounded-xl border border-border-muted bg-canvas-surface overflow-hidden">
+      <button type="button" onClick={onPhoto} className="group relative block w-full aspect-[16/9] bg-canvas-base" aria-label="View drop-off photo">
+        <img
+          src={parcel.imageUrl || '/demo-package.jpeg'}
+          alt={`Drop-off photo for ${parcel.tracking_code}`}
+          className="h-full w-full object-cover"
+          onError={(e) => ((e.target as HTMLImageElement).src = '/demo-package.jpeg')}
+        />
+        <span className="absolute right-3 bottom-3 h-8 px-2.5 rounded bg-black/65 text-white text-xs flex items-center gap-1.5">
+          <Maximize2 className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />
+          Drop-off photo
+        </span>
+      </button>
+
+      <div className="p-5">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <p className="font-mono text-lg font-semibold text-fg">{parcel.tracking_code}</p>
+            <p className="text-sm text-fg-muted">
+              {parcel.carrier || 'Courier'} · locker <span className="font-mono">{parcel.locker_number || 'L-01'}</span>
+            </p>
+          </div>
+          {!pending && <StatusBadge status={parcel.status as 'COLLECTED' | 'EXPIRED'} />}
+        </div>
+
+        {pending && (
+          <div className="mt-5 rounded-lg border border-dashed border-border-strong p-4">
+            <div className="flex gap-4 items-center">
+              <div className="relative h-32 w-32 shrink-0">
+                <GuillocheRosette className="absolute -inset-3 h-[calc(100%+1.5rem)] w-[calc(100%+1.5rem)] text-accent/20" loops={30} />
+                <div className="relative h-full w-full rounded-md bg-[#F4F1EA] p-1.5">
+                  <QrPattern value={`${parcel.tracking_code}:${totpToken}`} />
+                </div>
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs text-fg-subtle">Pickup code (QR or type it)</p>
+                <p className="mt-1 font-mono text-[1.75rem] leading-none font-semibold tracking-[0.12em] text-fg tabular-nums">{totpToken}</p>
+                <div className="mt-3 h-1 rounded-full bg-canvas-overlay overflow-hidden">
+                  <div
+                    className={cn('h-full origin-left transition-transform duration-1000 ease-linear', secondsRemaining <= 5 ? 'bg-status-warning' : 'bg-accent')}
+                    style={{ transform: `scaleX(${secondsRemaining / 30})` }}
+                  />
+                </div>
+                <p className="mt-1.5 text-xs text-fg-subtle tabular-nums">New code in {secondsRemaining}s</p>
+              </div>
+            </div>
+            {onKiosk && (
+              <Button className="mt-4 w-full" onClick={() => onKiosk(parcel.tracking_code, totpToken)}>
+                Use this code at the kiosk
+                <ArrowRight className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
+              </Button>
+            )}
+          </div>
+        )}
+
+        {parcel.notes && <p className="mt-4 text-sm text-fg-muted">Courier's note: {parcel.notes}</p>}
+
+        <h3 className="mt-6 mb-3 text-sm font-semibold text-fg">History</h3>
+        <Timeline parcel={parcel} />
+      </div>
+    </div>
+  );
+};
+
+export const RecipientPortal: React.FC<RecipientPortalProps> = ({ currentUser, onLoginSuccess, onLogout, onNavigateToKiosk }) => {
   const [parcels, setParcels] = useState<Parcel[]>([]);
   const [loading, setLoading] = useState<boolean>(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [tab, setTab] = useState<'waiting' | 'history'>('waiting');
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selectedParcelForQr, setSelectedParcelForQr] = useState<Parcel | null>(null);
   const [selectedParcelForPhoto, setSelectedParcelForPhoto] = useState<Parcel | null>(null);
+  const [, setTick] = useState(0);
 
-  // Authentication State
   const [loginEmail, setLoginEmail] = useState<string>(CONFIG.IS_DEMO_MODE ? 'alice@student.dropsecure.edu' : '');
   const [loginPassword, setLoginPassword] = useState<string>(CONFIG.IS_DEMO_MODE ? 'Student@123' : '');
   const [loggingIn, setLoggingIn] = useState<boolean>(false);
   const [loginError, setLoginError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (currentUser) {
-      loadParcels();
-    }
+    if (currentUser) loadParcels();
   }, [currentUser]);
+
+  useEffect(() => {
+    const t = setInterval(() => setTick((n) => n + 1), 30000);
+    return () => clearInterval(t);
+  }, []);
 
   const loadParcels = async () => {
     try {
       setLoading(true);
+      setLoadError(null);
       const res = await api.getParcels();
       setParcels(res.parcels);
     } catch (err: any) {
       console.error('Failed to load parcels:', err);
+      setLoadError(err.message || 'Could not load your parcels.');
     } finally {
       setLoading(false);
     }
@@ -69,380 +202,238 @@ export const RecipientPortal: React.FC<RecipientPortalProps> = ({
       tokenStorage.set(res.token);
       if (onLoginSuccess) onLoginSuccess(res.user);
     } catch (err: any) {
-      setLoginError(err.message || 'Invalid credentials');
+      setLoginError(err.message || 'Email or password is incorrect.');
     } finally {
       setLoggingIn(false);
     }
   };
 
-  // If student is not logged in: Clean enterprise authentication form
+  const pending = useMemo(
+    () => parcels.filter((p) => p.status === 'PENDING').sort((a, b) => timeLeft(a).ms - timeLeft(b).ms),
+    [parcels]
+  );
+  const history = useMemo(
+    () => parcels.filter((p) => p.status !== 'PENDING').sort((a, b) => b.created_at.localeCompare(a.created_at)),
+    [parcels]
+  );
+  const list = tab === 'waiting' ? pending : history;
+  const selected = list.find((p) => p.id === selectedId) || list[0];
+
   if (!currentUser) {
     return (
-      <AppShell portalName="Student Portal" portalDescription="Resident package tracking and pickup authorization">
-        <div className="max-w-md mx-auto my-12">
-          <div className="p-6 rounded bg-canvas-surface border border-border">
-            <h2 className="text-base font-semibold text-fg">Student sign in</h2>
-            <p className="text-xs text-fg-muted mt-1">
-              Authenticate with your campus credentials to view incoming packages.
-            </p>
-
-            {loginError && (
-              <div className="mt-4 p-3 rounded bg-canvas-base border border-border text-status-danger text-xs flex items-center space-x-2">
-                <AlertCircle className="h-4 w-4 shrink-0" />
-                <span>{loginError}</span>
-              </div>
-            )}
-
-            <form onSubmit={handleLogin} className="mt-5 space-y-4">
-              <div>
-                <label className="block text-xs font-medium text-fg mb-1">Campus email</label>
-                <input
-                  type="email"
-                  required
-                  value={loginEmail}
-                  onChange={(e) => setLoginEmail(e.target.value)}
-                  placeholder="student@dropsecure.edu"
-                  className="w-full h-9 bg-canvas-base border border-border rounded px-3 text-xs text-fg placeholder:text-fg-subtle focus:border-accent focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-fg mb-1">Password</label>
-                <input
-                  type="password"
-                  required
-                  value={loginPassword}
-                  onChange={(e) => setLoginPassword(e.target.value)}
-                  placeholder="••••••••"
-                  className="w-full h-9 bg-canvas-base border border-border rounded px-3 text-xs text-fg placeholder:text-fg-subtle focus:border-accent focus:outline-none"
-                />
-              </div>
-
-              <Button type="submit" disabled={loggingIn} className="w-full">
-                {loggingIn ? 'Authenticating...' : 'Sign in'}
-              </Button>
-            </form>
-
-            {/* Clearly marked Demo Accounts section (visible only when DEMO_MODE=true) */}
-            {CONFIG.IS_DEMO_MODE && (
-              <div className="mt-6 pt-4 border-t border-border">
-                <span className="text-[11px] font-mono text-fg-subtle block mb-2">Demo accounts:</span>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setLoginEmail('alice@student.dropsecure.edu');
-                      setLoginPassword('Student@123');
-                    }}
-                    className="p-2 text-left rounded bg-canvas-base border border-border hover:border-accent text-xs transition"
-                  >
-                    <span className="font-medium text-fg block">Student Alice</span>
-                    <span className="text-[10px] text-fg-muted font-mono">Bandra Campus • Room A-304</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setLoginEmail('bob@student.dropsecure.edu');
-                      setLoginPassword('Student@123');
-                    }}
-                    className="p-2 text-left rounded bg-canvas-base border border-border hover:border-accent text-xs transition"
-                  >
-                    <span className="font-medium text-fg block">Bob Scholar</span>
-                    <span className="text-[10px] text-fg-muted font-mono">Vashi Campus</span>
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
+      <AppShell portalName="Student portal" portalDescription="See the parcels waiting for you at the gate." width="narrow">
+        <SignInPanel
+          title="Sign in with your campus email"
+          description="Your parcels, their photos and pickup codes are only shown to you."
+          emailLabel="Campus email"
+          emailPlaceholder="name@student.dropsecure.edu"
+          email={loginEmail}
+          password={loginPassword}
+          onEmail={setLoginEmail}
+          onPassword={setLoginPassword}
+          onSubmit={handleLogin}
+          loading={loggingIn}
+          error={loginError}
+          demoAccounts={[
+            { name: 'Student Alice', detail: 'Bandra · Hostel A-304', email: 'alice@student.dropsecure.edu', password: 'Student@123' },
+            { name: 'Bob Scholar', detail: 'Vashi · Hostel V-201', email: 'bob@student.dropsecure.edu', password: 'Student@123' },
+          ]}
+        />
       </AppShell>
     );
   }
 
-  const pendingParcels = parcels.filter((p) => p.status === 'PENDING');
+  const firstName = currentUser.name.replace(/^Student\s+/, '').split(' ')[0];
+  const next = pending[0];
 
   return (
     <AppShell
-      portalName="Student Portal"
-      portalDescription="Manage and authorize parcel pickups"
+      portalName={pending.length ? `${pending.length} parcel${pending.length === 1 ? '' : 's'} waiting, ${firstName}` : `Nothing waiting, ${firstName}`}
+      portalDescription={
+        next
+          ? `The next pickup window closes ${fmt(timeLeft(next).expiry)}. Parcels go back to the security desk after ${CONFIG.EXPIRY_WINDOW_HOURS} hours.`
+          : `Couriers' drop-offs show up here with a photo and a pickup code.`
+      }
       currentUser={currentUser}
       onLogout={onLogout}
       primaryAction={
         <Button variant="secondary" size="sm" onClick={loadParcels} disabled={loading}>
-          <RefreshCw className={`h-3.5 w-3.5 mr-1.5 ${loading ? 'animate-spin' : ''}`} />
-          <span>Refresh</span>
+          <RefreshCw className={cn('h-3.5 w-3.5', loading && 'animate-spin')} strokeWidth={2} aria-hidden="true" />
+          Refresh
         </Button>
       }
     >
-      {/* Dynamic QR Code Modal */}
       {selectedParcelForQr && (
         <DynamicQrCode
           parcel={selectedParcelForQr}
           onClose={() => setSelectedParcelForQr(null)}
           onSimulateScan={(code, token) => {
             setSelectedParcelForQr(null);
-            if (onNavigateToKiosk) {
-              onNavigateToKiosk(code, token);
-            }
+            onNavigateToKiosk?.(code, token);
           }}
         />
       )}
 
-      {/* Driver Photo Proof Lightbox Modal */}
       {selectedParcelForPhoto && (
-        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4 backdrop-blur-sm">
-          <div className="bg-canvas-surface border border-border rounded-lg max-w-lg w-full overflow-hidden shadow-2xl">
-            {/* Modal Header */}
-            <div className="p-4 border-b border-border flex items-center justify-between">
-              <div>
-                <div className="flex items-center space-x-2">
-                  <span className="font-mono text-sm font-semibold text-fg">
-                    {selectedParcelForPhoto.tracking_code}
-                  </span>
-                  <StatusBadge status={selectedParcelForPhoto.status as any} />
-                </div>
-                <p className="text-xs text-fg-muted mt-0.5">
-                  Courier Delivery Photo Proof • Handover Record
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSelectedParcelForPhoto(null)}
-                className="text-fg-muted hover:text-fg p-1.5 rounded hover:bg-canvas-raised transition"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
+        <Dialog
+          open
+          onOpenChange={(o) => !o && setSelectedParcelForPhoto(null)}
+          title="Drop-off photo"
+          description={`${selectedParcelForPhoto.tracking_code} · taken by the courier at drop-off`}
+          footer={
+            <Button variant="secondary" onClick={() => setSelectedParcelForPhoto(null)}>
+              Close
+            </Button>
+          }
+        >
+          <img
+            src={selectedParcelForPhoto.imageUrl || '/demo-package.jpeg'}
+            alt={`Drop-off photo for ${selectedParcelForPhoto.tracking_code}`}
+            className="w-full max-h-80 rounded-md object-contain bg-canvas-base"
+            onError={(e) => ((e.target as HTMLImageElement).src = '/demo-package.jpeg')}
+          />
+          <dl className="mt-4 grid grid-cols-2 gap-x-6 gap-y-3">
+            <Datum label="Carrier">{selectedParcelForPhoto.carrier || 'Courier'}</Datum>
+            <Datum label="Locker" mono>
+              {selectedParcelForPhoto.locker_number || 'L-01'}
+            </Datum>
+            <Datum label="Dropped off">{fmt(selectedParcelForPhoto.created_at)}</Datum>
+            <Datum label="Condition">{(selectedParcelForPhoto.package_condition || 'INTACT').replace(/_/g, ' ').toLowerCase()}</Datum>
+          </dl>
+        </Dialog>
+      )}
 
-            {/* Modal Photo Frame */}
-            <div className="p-4 bg-canvas-base flex flex-col items-center justify-center border-b border-border">
-              <img
-                src={selectedParcelForPhoto.imageUrl || '/demo-package.jpeg'}
-                alt={`Proof for ${selectedParcelForPhoto.tracking_code}`}
-                className="max-h-80 w-auto rounded border border-border object-contain shadow-md"
-                onError={(e) => {
-                  (e.target as HTMLImageElement).src = '/demo-package.jpeg';
-                }}
-              />
-              <div className="w-full flex items-center justify-between mt-3 text-[11px] font-mono text-fg-subtle">
-                <span>Storage Key: {selectedParcelForPhoto.image_key || 'parcels/proof.jpg'}</span>
-                <span className="text-status-online flex items-center gap-1 font-sans">
-                  <ShieldCheck className="w-3.5 h-3.5 text-accent" /> Secure S3 Proof
-                </span>
-              </div>
-            </div>
-
-            {/* Modal Details Grid */}
-            <div className="p-4 grid grid-cols-2 gap-3 text-xs">
-              <div>
-                <span className="text-fg-muted block text-[11px]">Carrier</span>
-                <span className="font-medium text-fg">{selectedParcelForPhoto.carrier || 'Standard Courier'}</span>
-              </div>
-              <div>
-                <span className="text-fg-muted block text-[11px]">Assigned Locker</span>
-                <span className="font-mono font-medium text-fg">
-                  {selectedParcelForPhoto.locker_number || 'L-01'} (Simulated)
-                </span>
-              </div>
-              <div>
-                <span className="text-fg-muted block text-[11px]">Deposited Time</span>
-                <span className="text-fg">
-                  {new Date(selectedParcelForPhoto.created_at).toLocaleString()}
-                </span>
-              </div>
-              <div>
-                <span className="text-fg-muted block text-[11px]">Condition</span>
-                <span className="font-medium text-fg">
-                  {selectedParcelForPhoto.package_condition || 'INTACT'}
-                </span>
-              </div>
-              {selectedParcelForPhoto.notes && (
-                <div className="col-span-2 pt-2 border-t border-border">
-                  <span className="text-fg-muted block text-[11px]">Courier notes:</span>
-                  <p className="text-fg text-xs italic mt-0.5">"{selectedParcelForPhoto.notes}"</p>
-                </div>
-              )}
-            </div>
-
-            {/* Modal Actions */}
-            <div className="p-3 bg-canvas-base border-t border-border flex justify-end space-x-2">
-              <Button variant="secondary" size="sm" onClick={() => setSelectedParcelForPhoto(null)}>
-                Close
-              </Button>
-              {selectedParcelForPhoto.status === 'PENDING' && onNavigateToKiosk && (
-                <Button
-                  variant="primary"
-                  size="sm"
-                  onClick={() => {
-                    const code = selectedParcelForPhoto.tracking_code;
-                    setSelectedParcelForPhoto(null);
-                    onNavigateToKiosk(code);
-                  }}
-                >
-                  Collect at kiosk
-                </Button>
-              )}
-            </div>
-          </div>
+      {loadError && (
+        <div className="mb-6 rounded-md border border-status-danger/30 bg-status-danger-tint px-4 py-3 text-sm text-status-danger flex items-center justify-between gap-3">
+          <span>{loadError}</span>
+          <Button variant="ghost" size="sm" onClick={loadParcels}>
+            Try again
+          </Button>
         </div>
       )}
 
-      <div className="space-y-6">
-        {/* Active Pickups Banner */}
-        {pendingParcels.length > 0 && (
-          <div className="p-4 rounded bg-canvas-surface border border-border flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div>
-              <h2 className="text-sm font-semibold text-fg">
-                {pendingParcels.length} package(s) ready for collection
-              </h2>
-              <p className="text-xs text-fg-muted mt-0.5">
-                Visit the campus collection kiosk and enter your pickup code to release the locker door.
-              </p>
-            </div>
-            {onNavigateToKiosk && (
-              <Button
-                variant="primary"
-                onClick={() => onNavigateToKiosk(pendingParcels[0].tracking_code)}
-              >
-                Go to kiosk
-              </Button>
+      <div role="tablist" aria-label="Parcels" className="flex gap-6 border-b border-border mb-5">
+        {(
+          [
+            ['waiting', `Waiting`, pending.length],
+            ['history', 'History', history.length],
+          ] as const
+        ).map(([id, label, count]) => (
+          <button
+            key={id}
+            role="tab"
+            aria-selected={tab === id}
+            onClick={() => {
+              setTab(id);
+              setSelectedId(null);
+            }}
+            className={cn(
+              'h-11 -mb-px border-b-2 text-sm font-medium inline-flex items-center gap-2',
+              tab === id ? 'border-accent text-fg' : 'border-transparent text-fg-muted hover:text-fg'
             )}
+          >
+            {label}
+            <span className="tabular-nums text-xs px-1.5 py-0.5 rounded-sm bg-canvas-raised text-fg-muted">{count}</span>
+          </button>
+        ))}
+      </div>
+
+      {loading && parcels.length === 0 ? (
+        <div className="grid lg:grid-cols-[minmax(0,1fr)_25rem] gap-6">
+          <div className="space-y-3">
+            {[1, 2].map((n) => (
+              <div key={n} className="h-36 rounded-lg skeleton-loading" />
+            ))}
           </div>
-        )}
-
-        {/* Parcels Table / Card List */}
-        <div className="space-y-4">
-          <div className="flex items-center justify-between border-b border-border pb-2">
-            <h3 className="text-xs font-semibold text-fg-muted uppercase tracking-wider">
-              Your parcels ({parcels.length})
-            </h3>
-            <span className="text-xs text-fg-subtle">
-              Pickup window: {CONFIG.EXPIRY_WINDOW_HOURS} hours from delivery
-            </span>
-          </div>
-
-          {loading ? (
-            <div className="space-y-3">
-              {[1, 2, 3].map((n) => (
-                <div key={n} className="h-20 rounded bg-canvas-surface border border-border skeleton-loading" />
-              ))}
-            </div>
-          ) : parcels.length === 0 ? (
-            <div className="p-12 text-center rounded bg-canvas-surface border border-border text-fg-muted text-xs">
-              No packages registered for your account.
-            </div>
-          ) : (
-            <div className="space-y-3">
-              {parcels.map((parcel) => {
-                const createdAt = new Date(parcel.created_at).getTime();
-                const expiryTime = parcel.otp_expires_at
-                  ? new Date(parcel.otp_expires_at).getTime()
-                  : createdAt + CONFIG.EXPIRY_WINDOW_HOURS * 3600 * 1000;
-                const remainingMs = Math.max(0, expiryTime - Date.now());
-                const hoursLeft = Math.floor(remainingMs / (1000 * 60 * 60));
-                const minsLeft = Math.floor((remainingMs % (1000 * 60 * 60)) / (1000 * 60));
-
-                return (
+          <div className="hidden lg:block h-[32rem] rounded-xl skeleton-loading" />
+        </div>
+      ) : list.length === 0 ? (
+        <div className="rounded-lg border border-dashed border-border-strong px-6 py-12 text-center">
+          <PackageOpen className="h-8 w-8 text-fg-subtle mx-auto" strokeWidth={1.5} aria-hidden="true" />
+          <p className="mt-3 text-base font-medium text-fg">{tab === 'waiting' ? 'No parcels at the gate for you' : 'No earlier parcels yet'}</p>
+          <p className="mt-1 text-sm text-fg-muted max-w-[44ch] mx-auto">
+            When a courier drops one off you'll get an email and SMS with a 6-digit pickup code. It shows up here too, with the courier's photo.
+          </p>
+        </div>
+      ) : (
+        <div className="grid lg:grid-cols-[minmax(0,1fr)_25rem] gap-6 items-start">
+          <ul className="space-y-3">
+            {list.map((p) => {
+              const isSel = selected?.id === p.id;
+              const isPending = p.status === 'PENDING';
+              return (
+                <li key={p.id}>
                   <div
-                    key={parcel.id}
-                    className="p-4 rounded bg-canvas-surface border border-border flex flex-col md:flex-row md:items-center justify-between gap-4 hover:border-border-accent transition"
+                    className={cn(
+                      'rounded-lg border bg-canvas-surface transition-colors',
+                      isSel ? 'lg:border-accent border-border-muted' : 'border-border-muted hover:border-border-strong'
+                    )}
                   >
-                    {/* Media Block: Photo Proof Thumbnail + Metadata */}
-                    <div className="flex items-start sm:items-center space-x-3.5">
-                      {/* Courier Photo Proof Thumbnail */}
-                      <button
-                        type="button"
-                        onClick={() => setSelectedParcelForPhoto(parcel)}
-                        title="Click to view driver delivery photo proof"
-                        className="relative w-16 h-16 rounded bg-canvas-base border border-border overflow-hidden shrink-0 group cursor-pointer hover:border-accent transition text-left focus:outline-none"
-                      >
-                        <img
-                          src={parcel.imageUrl || '/demo-package.jpeg'}
-                          alt={`Photo proof for ${parcel.tracking_code}`}
-                          className="w-full h-full object-cover transition-transform group-hover:scale-105"
-                          onError={(e) => {
-                            (e.target as HTMLImageElement).src = '/demo-package.jpeg';
-                          }}
-                        />
-                        {/* Hover Overlay with Eye Icon */}
-                        <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity text-white">
-                          <Eye className="w-4 h-4" />
-                        </div>
-                      </button>
-
-                      {/* Parcel Details */}
-                      <div className="space-y-1">
-                        <div className="flex items-center space-x-2">
-                          <span className="font-mono text-sm font-semibold text-fg">
-                            {parcel.tracking_code}
+                    <button
+                      type="button"
+                      onClick={() => setSelectedId(p.id)}
+                      aria-current={isSel || undefined}
+                      className="w-full text-left p-4 flex items-center gap-4"
+                    >
+                      <img
+                        src={p.imageUrl || '/demo-package.jpeg'}
+                        alt=""
+                        className="h-16 w-16 sm:h-20 sm:w-20 rounded-md object-cover bg-canvas-base shrink-0"
+                        onError={(e) => ((e.target as HTMLImageElement).src = '/demo-package.jpeg')}
+                      />
+                      <span className="flex-1 min-w-0">
+                        <span className="flex flex-wrap items-baseline gap-x-2.5">
+                          <span className="font-mono text-base font-semibold text-fg">{p.tracking_code}</span>
+                          <span className="text-sm text-fg-muted">{p.carrier || 'Courier'}</span>
+                        </span>
+                        <span className="block text-sm text-fg-muted mt-0.5">
+                          Locker <span className="font-mono text-fg">{p.locker_number || 'L-01'}</span> · {fmt(p.created_at)}
+                        </span>
+                        {isPending ? (
+                          <span className="mt-2 flex items-center gap-2">
+                            <Countdown parcel={p} />
+                            <span className="text-xs text-fg-subtle">left to collect</span>
                           </span>
-                          <StatusBadge status={parcel.status as any} />
-                          <span className="text-xs text-fg-muted font-medium">
-                            • {parcel.carrier || 'Courier'}
+                        ) : (
+                          <span className="mt-2 block">
+                            <StatusBadge status={p.status as 'COLLECTED' | 'EXPIRED'} />
                           </span>
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-fg-muted">
-                          <span>Locker {parcel.locker_number || 'L-01'} (Simulated)</span>
-                          <span>•</span>
-                          <span>Deposited {new Date(parcel.created_at).toLocaleDateString()}</span>
-                          {parcel.status === 'PENDING' && (
-                            <>
-                              <span>•</span>
-                              <span className="text-fg flex items-center space-x-1">
-                                <Clock className="h-3 w-3 text-fg-muted" />
-                                <span className="tabular-nums font-mono font-medium">
-                                  {hoursLeft}h {minsLeft}m remaining
-                                </span>
-                              </span>
-                            </>
-                          )}
-                          <span>•</span>
-                          <button
-                            type="button"
-                            onClick={() => setSelectedParcelForPhoto(parcel)}
-                            className="text-accent hover:underline text-[11px] inline-flex items-center gap-1 font-mono"
-                          >
-                            <Camera className="w-3 h-3" /> View Photo Proof
-                          </button>
-                        </div>
-
-                        {parcel.notes && (
-                          <p className="text-[11px] text-fg-subtle italic">"{parcel.notes}"</p>
                         )}
-                      </div>
-                    </div>
-
-                    {/* Action Controls */}
-                    {parcel.status === 'PENDING' && (
-                      <div className="flex items-center space-x-2 shrink-0 self-end md:self-center">
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          onClick={() => setSelectedParcelForQr(parcel)}
-                          title="Generate single-use dynamic QR"
-                        >
-                          <QrCode className="h-3.5 w-3.5 mr-1.5" />
-                          <span>Show QR</span>
+                      </span>
+                      <ChevronRight className="hidden lg:block h-5 w-5 text-fg-subtle" strokeWidth={1.75} aria-hidden="true" />
+                    </button>
+                    {isPending && (
+                      <div className="lg:hidden px-4 pb-4 grid grid-cols-2 gap-2">
+                        <Button variant="secondary" onClick={() => setSelectedParcelForQr(p)}>
+                          <QrCode className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                          Pickup code
                         </Button>
                         {onNavigateToKiosk && (
-                          <Button
-                            variant="primary"
-                            size="sm"
-                            onClick={() => onNavigateToKiosk(parcel.tracking_code)}
-                          >
-                            <span>Collect</span>
+                          <Button onClick={() => onNavigateToKiosk(p.tracking_code)}>
+                            At the kiosk
+                            <ArrowRight className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
                           </Button>
                         )}
                       </div>
                     )}
                   </div>
-                );
-              })}
-            </div>
-          )}
+                </li>
+              );
+            })}
+          </ul>
+
+          <aside className="hidden lg:block sticky top-6" aria-label="Selected parcel">
+            {selected && (
+              <PickupPanel
+                key={selected.id}
+                parcel={selected}
+                onKiosk={onNavigateToKiosk}
+                onPhoto={() => setSelectedParcelForPhoto(selected)}
+              />
+            )}
+          </aside>
         </div>
-      </div>
+      )}
     </AppShell>
   );
 };

@@ -1,9 +1,9 @@
 import React from 'react';
-import { cn } from '../ui/utils';
-import { CONFIG } from '../ui/utils';
-import { ArrowLeft, User as UserIcon, LogOut } from 'lucide-react';
+import { CONFIG, cn } from '../ui/utils';
+import { LogOut, ArrowLeft } from 'lucide-react';
 import { User } from '../../types';
 import { navigate } from '../../router';
+import { Wordmark } from '../ui/Wordmark';
 
 interface AppShellProps {
   children: React.ReactNode;
@@ -14,135 +14,141 @@ interface AppShellProps {
   onLogout?: () => void;
   primaryAction?: React.ReactNode;
   sidebar?: React.ReactNode;
+  /** Mobile replacement for the sidebar (e.g. a tab strip). */
+  mobileNav?: React.ReactNode;
+  width?: 'narrow' | 'default' | 'wide';
 }
+
+const PORTALS = [
+  { path: '/courier', label: 'Courier' },
+  { path: '/kiosk', label: 'Kiosk' },
+  { path: '/student', label: 'Student' },
+  { path: '/admin', label: 'Operations' },
+];
+
+export const SampleDataBanner: React.FC = () =>
+  import.meta.env.VITE_MOCK_API === 'true' ? (
+    <div className="bg-canvas-raised border-b border-border text-xs text-fg-muted px-4 py-1.5 text-center">
+      Preview running on sample data. Nothing is saved or sent.
+    </div>
+  ) : null;
 
 export const AppShell: React.FC<AppShellProps> = ({
   children,
   portalName,
   portalDescription,
-  breadcrumbs = [],
   currentUser,
   onLogout,
   primaryAction,
   sidebar,
+  mobileNav,
+  width = 'default',
 }) => {
+  const path = typeof window !== 'undefined' ? window.location.pathname.toLowerCase() : '';
+  const maxW = { narrow: 'max-w-3xl', default: 'max-w-6xl', wide: 'max-w-7xl' }[width];
+
   return (
-    <div className="min-h-screen bg-canvas-base text-fg flex flex-col font-sans">
-      {/* Top Application Bar */}
-      <header className="h-14 border-b border-border bg-canvas-surface px-4 flex items-center justify-between shrink-0">
-        <div className="flex items-center space-x-4">
-          <button
-            onClick={() => navigate('/')}
-            className="flex items-center space-x-2 text-fg hover:text-white transition focus-visible:outline-2 focus-visible:outline-accent rounded"
-            title="Return to Portal Chooser"
-          >
-            <div className="h-6 w-6 rounded bg-accent flex items-center justify-center font-bold text-xs text-white">
-              D
-            </div>
-            <span className="font-semibold text-sm tracking-tight">DropSecure</span>
-          </button>
-
-          <span className="text-border">/</span>
-
-          {/* Breadcrumbs */}
-          <nav aria-label="Breadcrumb" className="flex items-center space-x-2 text-xs">
-            <span className="text-fg-muted font-medium">{portalName}</span>
-            {breadcrumbs.map((crumb, idx) => (
-              <React.Fragment key={idx}>
-                <span className="text-border">/</span>
-                {crumb.href ? (
-                  <button
-                    onClick={() => navigate(crumb.href!)}
-                    className="text-fg-muted hover:text-fg transition"
-                  >
-                    {crumb.label}
-                  </button>
-                ) : (
-                  <span className="text-fg font-medium">{crumb.label}</span>
-                )}
-              </React.Fragment>
-            ))}
-          </nav>
-        </div>
-
-        {/* Right Header Navigation */}
-        <div className="flex items-center space-x-3 text-xs">
-          {currentUser ? (
-            <div className="flex items-center space-x-3">
-              <div className="flex items-center space-x-2 text-fg-muted">
-                <UserIcon className="h-3.5 w-3.5" />
-                <span className="text-fg font-medium">{currentUser.name}</span>
-                <span className="text-border">•</span>
-                <span className="font-mono text-[11px]">{currentUser.role}</span>
-              </div>
-              {onLogout && (
-                <button
-                  onClick={onLogout}
-                  className="p-1.5 rounded hover:bg-canvas-raised text-fg-muted hover:text-fg transition"
-                  title="Sign out"
-                  aria-label="Sign out"
-                >
-                  <LogOut className="h-3.5 w-3.5" />
-                </button>
-              )}
-            </div>
-          ) : (
+    <div className="min-h-screen bg-canvas-base text-fg flex flex-col">
+      <SampleDataBanner />
+      <header className="h-14 shrink-0 border-b border-border-shell bg-canvas-shell">
+        <div className="h-full px-4 sm:px-6 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-6 min-w-0">
             <button
               onClick={() => navigate('/')}
-              className="text-xs text-fg-muted hover:text-fg flex items-center space-x-1.5 py-1 px-2 rounded hover:bg-canvas-raised transition"
+              className="rounded shrink-0 flex items-center"
+              aria-label="DropSecure home: choose a portal"
             >
-              <ArrowLeft className="h-3.5 w-3.5" />
-              <span>All Portals</span>
+              <Wordmark />
             </button>
-          )}
+            <nav aria-label="Portals" className="hidden md:flex items-center gap-1">
+              {PORTALS.map((p) => {
+                const active = path.startsWith(p.path);
+                return (
+                  <button
+                    key={p.path}
+                    onClick={() => navigate(p.path)}
+                    aria-current={active ? 'page' : undefined}
+                    className={cn(
+                      'h-8 px-3 rounded text-sm font-medium transition-colors',
+                      active ? 'bg-canvas-shell-raised text-fg' : 'text-fg-muted hover:text-fg'
+                    )}
+                  >
+                    {p.label}
+                  </button>
+                );
+              })}
+            </nav>
+          </div>
+
+          <div className="flex items-center gap-2 text-sm shrink-0">
+            {currentUser ? (
+              <>
+                <div className="hidden sm:flex flex-col items-end leading-tight">
+                  <span className="font-medium text-fg">{currentUser.name}</span>
+                  <span className="text-xs text-fg-subtle">
+                    {currentUser.role === 'ADMIN'
+                      ? 'Operations'
+                      : currentUser.room_number || currentUser.roomNumber || 'Student'}
+                  </span>
+                </div>
+                {onLogout && (
+                  <button
+                    onClick={onLogout}
+                    className="press h-9 px-2.5 inline-flex items-center gap-1.5 rounded text-fg-muted hover:text-fg hover:bg-canvas-raised"
+                  >
+                    <LogOut className="h-4 w-4" strokeWidth={1.75} />
+                    <span className="text-sm">Sign out</span>
+                  </button>
+                )}
+              </>
+            ) : (
+              <button
+                onClick={() => navigate('/')}
+                className="md:hidden press h-9 px-2.5 inline-flex items-center gap-1.5 rounded text-fg-muted hover:text-fg hover:bg-canvas-raised"
+              >
+                <ArrowLeft className="h-4 w-4" strokeWidth={1.75} />
+                <span>Portals</span>
+              </button>
+            )}
+          </div>
         </div>
       </header>
 
-      {/* Main Layout Area */}
-      <div className="flex-1 flex overflow-hidden">
-        {/* Optional Sidebar */}
+      <div className="flex-1 flex min-h-0">
         {sidebar && (
-          <aside className="w-60 border-r border-border bg-canvas-surface p-3 shrink-0 hidden md:block">
-            {sidebar}
+          <aside className="w-60 shrink-0 border-r border-border-shell bg-canvas-shell hidden md:block">
+            <div className="sticky top-0 p-3">{sidebar}</div>
           </aside>
         )}
 
-        {/* Main Content Viewport */}
-        <div className="flex-1 flex flex-col overflow-y-auto">
-          {/* Consistent Page Header */}
-          <div className="border-b border-border bg-canvas-surface/60 px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <h1 className="text-lg font-semibold text-fg tracking-tight">{portalName}</h1>
-              {portalDescription && (
-                <p className="text-xs text-fg-muted mt-0.5">{portalDescription}</p>
-              )}
+        <div className="flex-1 min-w-0 flex flex-col">
+          {mobileNav && <div className="md:hidden border-b border-border-shell bg-canvas-shell">{mobileNav}</div>}
+          <div className={cn('w-full mx-auto px-4 sm:px-6 pt-7 pb-5 flex flex-col sm:flex-row sm:items-end justify-between gap-4', maxW)}>
+            <div className="min-w-0">
+              <h1 className="text-2xl font-semibold tracking-[-0.015em] text-fg">{portalName}</h1>
+              {portalDescription && <p className="text-sm text-fg-muted mt-1 max-w-[65ch]">{portalDescription}</p>}
             </div>
             {primaryAction && <div className="shrink-0">{primaryAction}</div>}
           </div>
 
-          {/* Page Body */}
-          <main className="flex-1 p-6">
-            <div className="max-w-6xl mx-auto">{children}</div>
-          </main>
+          <main className={cn('flex-1 w-full mx-auto px-4 sm:px-6 pb-12', maxW)}>{children}</main>
 
-          {/* Quiet, Professional Engineering Footer */}
-          <footer className="border-t border-border bg-canvas-surface px-6 py-3 text-xs text-fg-subtle flex flex-col sm:flex-row items-center justify-between gap-2 shrink-0">
-            <div className="flex items-center space-x-2">
-              <span>DropSecure Campus Logistics</span>
-              <span>•</span>
-              <span className="font-mono text-[11px]">Build {CONFIG.BUILD_SHA}</span>
-            </div>
-            <div className="flex items-center space-x-3 text-[11px]">
-              <span>Retention: {CONFIG.EXPIRY_WINDOW_HOURS}h</span>
-              <span>•</span>
-              <a
-                href="https://github.com/Shaurya-Sanil/DropSecure"
-                target="_blank"
-                rel="noreferrer"
-                className="text-fg-muted hover:text-fg transition"
-              >
-                GitHub Repository
-              </a>
+          <footer className="border-t border-border px-4 sm:px-6 py-4 text-xs text-fg-subtle">
+            <div className={cn('mx-auto flex flex-col sm:flex-row items-center justify-between gap-2', maxW)}>
+              <span>DropSecure campus parcel handover</span>
+              <span className="flex items-center gap-3">
+                <span>
+                  Build <span className="font-mono">{CONFIG.BUILD_SHA}</span>
+                </span>
+                <a
+                  href="https://github.com/Shaurya-Sanil/DropSecure"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-fg-muted hover:text-fg underline-offset-4 hover:underline"
+                >
+                  Source
+                </a>
+              </span>
             </div>
           </footer>
         </div>
@@ -150,4 +156,3 @@ export const AppShell: React.FC<AppShellProps> = ({
     </div>
   );
 };
-

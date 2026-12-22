@@ -4,59 +4,127 @@
 
 @layer base {
   :root {
-    --bg-base: #0E1116;
-    --bg-surface: #151A21;
-    --bg-raised: #1B222B;
-    --border-color: #262E38;
-    --text-primary: #E6EAF0;
-    --text-muted: #9AA6B2;
-    --color-accent: #2F6FEB;
+    color-scheme: dark;
+    --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+    --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  }
+
+  html {
+    background-color: theme('colors.canvas.base');
   }
 
   body {
-    background-color: var(--bg-base);
-    color: var(--text-primary);
-    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-    -webkit-font-smoothing: antialiased;
-    -moz-osx-font-smoothing: grayscale;
+    @apply bg-canvas-base text-fg font-sans antialiased min-h-screen;
+    font-feature-settings: 'ss01' on;
+    caret-color: theme('colors.accent.DEFAULT');
   }
 
-  code, pre, .font-mono {
-    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  ::selection {
+    background: theme('colors.accent.DEFAULT');
+    color: theme('colors.accent.fg');
   }
 
-  /* Clear keyboard focus rings */
+  h1, h2, h3 {
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
   :focus-visible {
-    outline: 2px solid var(--color-accent);
+    outline: 2px solid theme('colors.accent.DEFAULT');
     outline-offset: 2px;
   }
+
+  a {
+    text-underline-offset: 3px;
+  }
+
+  /* Calm scrollbars in the ground's own colour */
+  * {
+    scrollbar-color: theme('colors.border.muted') transparent;
+    scrollbar-width: thin;
+  }
+
+  select {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23A7B0A9' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.6rem center;
+    background-size: 1rem;
+    appearance: none;
+  }
 }
 
-/* Tabular numerals for data tables, countdowns, timestamps, and OTP inputs */
-.tabular-nums {
-  font-variant-numeric: tabular-nums;
-  -webkit-font-feature-settings: "tnum";
-  font-feature-settings: "tnum";
+@layer utilities {
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Press feedback for buttons and touch rows */
+  .press {
+    transition-property: transform, background-color, border-color, color;
+    transition-duration: 140ms;
+    transition-timing-function: var(--ease-out);
+  }
+  .press:active:not(:disabled) {
+    transform: scale(0.97);
+  }
 }
 
-/* Skeleton Loading Shimmer (Calm, non-glowing) */
-@keyframes skeleton-shimmer {
-  0% { opacity: 0.5; }
-  50% { opacity: 0.8; }
-  100% { opacity: 0.5; }
+/* Skeleton: a calm opacity pulse, no shimmer sweep */
+@keyframes skeleton-pulse {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 0.9; }
 }
-
 .skeleton-loading {
-  background-color: #1B222B;
-  animation: skeleton-shimmer 1.6s ease-in-out infinite;
+  background-color: theme('colors.canvas.raised');
+  animation: skeleton-pulse 1.6s ease-in-out infinite;
 }
 
-/* Respect user motion preferences */
+/* Dialog entrance (Radix sets data-state) */
+@keyframes dialog-in {
+  from { opacity: 0; transform: translate(-50%, -48%) scale(0.97); }
+  to { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+}
+@keyframes overlay-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.dialog-content[data-state='open'] {
+  animation: dialog-in 220ms var(--ease-out);
+}
+.dialog-overlay[data-state='open'] {
+  animation: overlay-in 220ms var(--ease-out);
+}
+
+/* The one authored moment: a release slip prints top to bottom */
+@keyframes slip-print {
+  from { clip-path: inset(0 0 100% 0); }
+  to { clip-path: inset(0 0 0 0); }
+}
+.slip-print {
+  animation: slip-print 520ms var(--ease-out) both;
+}
+
+/* Locker door state change */
+.door {
+  transition-property: background-color, border-color, color;
+  transition-duration: 200ms;
+  transition-timing-function: var(--ease-out);
+}
+
 @media (prefers-reduced-motion: reduce) {
-  *, ::before, ::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
+  .slip-print {
+    animation-name: overlay-in;
+  }
+  .dialog-content[data-state='open'] {
+    animation-name: overlay-in;
+  }
+  .press:active:not(:disabled) {
+    transform: none;
+  }
+  .skeleton-loading {
+    animation: none;
   }
 }

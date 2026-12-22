@@ -1,5 +1,7 @@
 # DropSecure Design System: Specification & Implementation Tokens
 
+> **Superseded:** the current visual system is documented in [`frontend/DESIGN.md`](../frontend/DESIGN.md). This file describes the earlier grey-and-blue design.
+
 **Status:** Official / Production Design Standard  
 **Theme:** Dark Theme Only (Engineered for calm, high-density, reliable campus logistics)  
 **Inspiration & Influences:** IBM Carbon Design System, GitHub Primer, Stripe Enterprise Dashboard.
